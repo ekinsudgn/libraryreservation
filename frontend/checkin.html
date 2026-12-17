@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Giriş Onayı - Kütüphane Rezervasyon</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Masadaki QR kod bu sayfayı açar:  checkin.html?t=<masanın anahtarı> -->
+  <header class="topbar">
+    <a class="brand" href="reserve.html">📚 Kütüphane Rezervasyon</a>
+    <nav>
+      <span class="who" id="user-name"></span>
+      <button type="button" class="link" id="logout">Çıkış</button>
+    </nav>
+  </header>
+
+  <main>
+    <div id="messages"></div>
+
+    <section class="card narrow checkin-card" aria-live="polite">
+      <div class="checkin-icon loading" id="icon"></div>
+      <h1 id="title">Giriş onaylanıyor…</h1>
+      <p class="muted" id="detail"></p>
+      <p class="slot" id="slot"></p>
+      <a class="btn" href="my.html">Rezervasyonlarım</a>
+    </section>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/checkin.js"></script>
+</body>
+</html>

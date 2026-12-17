@@ -8,21 +8,33 @@ rezerve edildiği web tabanlı sistem.
 2. Aynı masa için aynı saat diliminde çakışan rezervasyonlar **veritabanı seviyesinde** engellenmeli.
 3. Kullanıcılar geçmiş ve aktif rezervasyonlarını görebilmeli, iptal edebilmeli.
 
+**Ek özellikler (sürüm 2)**
+- **Öğrenci / Yönetici girişi:** Giriş sayfasında iki sekme var. Yönetici (kütüphane görevlisi)
+  paneli: günün bütün rezervasyonları, gerekçeli iptal, masa aç/kapat, masa QR kodları.
+- **Masada QR ile giriş onayı:** Her masada bir QR var. Öğrenci gelince telefonuyla okutur.
+- **15 dakika kuralı:** Rezervasyon başladıktan sonraki 15 dakika içinde QR okutulmazsa
+  rezervasyon otomatik iptal edilir ve masa başkalarına açılır.
+
 ## Proje üç parçadan oluşuyor
 
 ```
 kutuphane-rezervasyon/
 │
 ├── database/            1. KİŞİ  –  Veritabanı (PostgreSQL)
-│   ├── schema.sql           tablolar, kısıtlar, trigger, görünüm
+│   ├── schema.sql           tablolar ve kısıtlar
+│   ├── rules.sql            trigger, görünüm, 15 dk kuralı fonksiyonu
 │   ├── seed.sql             örnek masa ve odalar
-│   ├── init_db.py           veritabanını kurar
-│   └── cakisma_testi.py     çakışma engelini kanıtlayan test
+│   ├── init_db.py           veritabanını sıfırdan kurar
+│   ├── migrate.py           mevcut veritabanını veri silmeden günceller
+│   ├── migrate_v2.sql       (sürüm 2 güncellemesi)
+│   ├── cakisma_testi.py     çakışma engelini kanıtlayan test
+│   └── giris_testi.py       QR girişi ve 15 dk kuralını kanıtlayan test
 │
 ├── backend/             2. KİŞİ  –  Sunucu tarafı (Python / Flask, JSON API)
 │   ├── app.py               uygulamayı kurar, parçaları birleştirir
 │   ├── auth.py              kayıt, giriş, çıkış
-│   ├── reservations.py      doluluk, rezervasyon, iptal
+│   ├── reservations.py      doluluk, rezervasyon, iptal, QR ile giriş
+│   ├── admin.py             yönetici paneli API'si, QR üretimi
 │   ├── errors.py            hata mesajları ve HTTP kodları
 │   ├── db.py                veritabanı bağlantısı
 │   └── config.py            ayarlar (çalışma saatleri, limitler)
@@ -31,8 +43,10 @@ kutuphane-rezervasyon/
 │   ├── index.html           giriş ve kayıt sayfası
 │   ├── reserve.html         doluluk tablosu ve rezervasyon formu
 │   ├── my.html              rezervasyonlarım (aktif / geçmiş, iptal)
+│   ├── checkin.html         masadaki QR okutulunca telefonda açılan sayfa
+│   ├── admin.html           yönetici paneli
 │   ├── css/style.css
-│   └── js/                  api.js, ui.js, login.js, reserve.js, my.js
+│   └── js/                  api.js, ui.js, login.js, reserve.js, my.js, checkin.js, admin.js
 │
 ├── run.py               uygulamayı başlatır
 └── requirements.txt     Python paketleri
@@ -76,12 +90,31 @@ python run.py
 ```
 
 Tarayıcıda **http://127.0.0.1:5000** adresini açın.
-Demo hesap: öğrenci no `20230001`, şifre `demo1234`
 
-Çakışma testini çalıştırmak için:
+| Hesap | Sekme | Kullanıcı | Şifre |
+|---|---|---|---|
+| Demo öğrenci | Öğrenci | `20230001` | `demo1234` |
+| Demo yönetici | Yönetici | `admin` | `admin1234` |
+
+Testleri çalıştırmak için:
 ```
 python database/cakisma_testi.py
+python database/giris_testi.py
 ```
+
+**Daha önce kurulmuş bir veritabanınız varsa** (sürüm 1), `init_db.py` yerine şunu çalıştırın;
+kullanıcılar ve rezervasyonlar silinmeden yeni sütunlar ve kurallar eklenir:
+```
+python database/migrate.py
+```
+
+**Telefonla QR okutmak için** sunucuyu yerel ağa açık başlatın:
+```
+python run.py --lan
+```
+Telefon ve bilgisayar aynı Wi-Fi'de olmalı. Ekrana yazılan `http://192.168.x.x:5000` adresi
+QR'lara yazılır (Yönetici → QR Kodları → Yazdır). Windows güvenlik duvarı sorarsa
+"Özel ağlar" için izin verin. Bu modda hata ayıklayıcı güvenlik için kapalıdır.
 
 > `init_db.py` tabloları silip yeniden kurar; tüm rezervasyonlar silinir.
 > Veritabanı şifresi farklıysa önce `DATABASE_URL` ortam değişkenini ayarlayın:
@@ -106,3 +139,12 @@ python database/cakisma_testi.py
 3. Aynı masa ve saati tekrar dene. "Bu alan dolu" uyarısı çıkar (bu uyarıyı veritabanı üretir).
 4. "Rezervasyonlarım" sayfasına geç, neden yazarak iptal et. Kayıt "Geçmiş" bölümüne geçer.
 5. Rezervasyon sayfasına dön; iptal edilen saatin tekrar boş göründüğünü göster.
+
+**Sürüm 2 demosu (QR ve yönetici):**
+1. Öğrenci olarak şu anki saat için bir masa ayır. "Rezervasyonlarım"da "QR'ı en geç 10:15'e kadar okutun" yazar.
+2. Telefonla o masanın QR'ını okut (önceden yazdırılmış ya da ekranda açık). Telefonda
+   giriş yap → yeşil onay ekranı. "Rezervasyonlarım"da "Giriş 10:03'te onaylandı" görünür.
+3. Başka bir masanın QR'ını okut → "Bu masada size ait aktif rezervasyon yok".
+4. Yönetici sekmesinden gir: günün listesinde kim geldi, kim bekleniyor görünür.
+   Kutulara tıklayınca liste süzülür. Bir rezervasyonu gerekçe yazarak iptal et.
+5. 15 dakika kuralını beklemeden göstermek için: `python database/giris_testi.py`.

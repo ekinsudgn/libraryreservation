@@ -7,10 +7,13 @@ engellenmesi" bu klasörde çözülüyor.
 
 | Dosya | Ne yapar |
 |---|---|
-| `schema.sql` | Tabloları, kısıtları, trigger'ı ve görünümü oluşturur |
+| `schema.sql` | Tabloları ve kısıtları oluşturur |
+| `rules.sql` | Trigger, görünüm ve fonksiyonlar (`check_in_deadline`, `cancel_no_shows`). Tekrar çalıştırılabilir. |
 | `seed.sql` | 10 masa ve 3 grup odası ekler |
-| `init_db.py` | Veritabanını oluşturur, `schema.sql` ve `seed.sql`'i çalıştırır, demo kullanıcı ekler |
+| `init_db.py` | Veritabanını sıfırdan kurar, demo öğrenci ve demo yönetici ekler |
+| `migrate.py` + `migrate_v2.sql` | Mevcut veritabanını **veri silmeden** sürüm 2'ye günceller |
 | `cakisma_testi.py` | 10 kullanıcının aynı anda aynı masayı istediği testi çalıştırır |
+| `giris_testi.py` | QR giriş penceresini, kimin neyi iptal edebileceğini ve 15 dk kuralını test eder |
 
 ## Tablolar
 
@@ -20,10 +23,10 @@ users (1) ──────< reservations >────── (1) spaces
 
 | Tablo | Önemli sütunlar |
 |---|---|
-| `users` | `student_no` (benzersiz), `full_name`, `email` (benzersiz), `password_hash` |
-| `spaces` | `name`, `kind` (`desk` = masa, `room` = grup odası), `capacity`, `floor`, `is_active` |
-| `reservations` | `user_id`, `space_id`, `starts_at`, `ends_at`, `status` (`active` / `cancelled`), `cancelled_at`, `cancel_reason` |
-| `reservation_details` (görünüm) | Rezervasyonun anlık durumunu hesaplar: `upcoming`, `ongoing`, `completed`, `cancelled` |
+| `users` | `student_no` (benzersiz; yöneticide personel no), `full_name`, `email` (benzersiz), `password_hash`, `role` (`student` / `admin`) |
+| `spaces` | `name`, `kind` (`desk` = masa, `room` = grup odası), `capacity`, `floor`, `is_active`, `qr_token` (QR'daki tahmin edilemez anahtar) |
+| `reservations` | `user_id`, `space_id`, `starts_at`, `ends_at`, `status` (`active` / `cancelled`), `cancelled_at`, `cancel_reason`, `cancelled_by` (`user` / `admin` / `system`), `checked_in_at` |
+| `reservation_details` (görünüm) | Rezervasyonun anlık durumunu (`upcoming`, `ongoing`, `completed`, `cancelled`) ve QR için son anı (`check_in_deadline`) hesaplar |
 
 Rezervasyonlar **hiçbir zaman silinmez**. İptal edilen kayıt `status = 'cancelled'`
 olarak kalır, böylece kullanıcının geçmişi korunur.
@@ -70,9 +73,28 @@ atomik yapar, ikinci `INSERT` hata ile reddedilir.
 | İptal zamanı otomatik yazılır | trigger `reservations_guard` |
 | Rezervasyonun saati / masası sonradan değiştirilemez | trigger `reservations_guard` |
 | Kayıt silinemez, sadece iptal edilir | trigger `reservations_guard` |
+| QR en erken başlangıçtan 15 dk önce, en geç `check_in_deadline`'a kadar okutulabilir; bir kez | trigger `reservations_guard` |
+| Öğrenci sadece başlamamış, yönetici bitmemiş rezervasyonu iptal edebilir | trigger `reservations_guard` |
+| Sistem sadece QR okutulmamış ve süresi geçmiş rezervasyonu iptal edebilir | trigger `reservations_guard` |
+| Kapalı alana yeni rezervasyon yapılamaz | trigger `reservations_guard` |
 
 `CHECK` kısıtlarının içinde "şu anki zaman" (`now()`) kullanılamadığı için zamana
 bağlı kurallar trigger ile yazıldı.
+
+## 15 dakika kuralı (sürüm 2)
+
+```sql
+check_in_deadline(starts_at, created_at) = GREATEST(starts_at, created_at) + 15 dakika
+```
+
+- Öğrenci masadaki QR'ı okutunca `checked_in_at` yazılır.
+- `cancel_no_shows()` fonksiyonu, `check_in_deadline`'ı geçmiş ve QR okutulmamış aktif
+  rezervasyonları `cancelled_by = 'system'` ile iptal eder. İptal edilince EXCLUDE kısıtının
+  dışında kalır, yani masa hemen başkasına açılır.
+- `GREATEST(...)` neden var? 10:40'ta 10:00–12:00 için rezervasyon yapan kişinin süresi
+  yapar yapmaz dolmasın; geç yapılan rezervasyonda süre oluşturulma anından sayılır.
+- Fonksiyonu kim çağırıyor? Backend, **her API isteğinden önce**. Ekranda görülen bilgi
+  her zaman güncel olur ve ayrı bir zamanlayıcı (cron) gerekmez.
 
 ## Çalıştırma
 
@@ -100,6 +122,7 @@ Beklenen test çıktısı:
 3. Race condition nedir, neden uygulama kontrolü yetmez.
 4. **Canlı:** `python database/cakisma_testi.py` çalıştır, 1 başarılı / 9 reddedildi sonucunu göster.
 5. Trigger ile korunan kurallar ve kayıtların neden silinmediği.
+6. Sürüm 2: rol sütunu, QR anahtarı, 15 dk kuralı. **Canlı:** `python database/giris_testi.py`.
 
 ## Olası sorular
 
@@ -114,5 +137,12 @@ Beklenen test çıktısı:
   eder. Bu bir hata değil, kısıtın bilinen bir davranışı. Tekrar denemede normal çakışma
   hatası gelir. Önemli olan sonuç değişmiyor: her zaman tam 1 kayıt kabul ediliyor.
   Test 50 kez çalıştırıldı, 50'si de geçti (18'inde deadlock + tekrar deneme oldu).
+- **QR'a neden masa id'si değil de `qr_token` yazılıyor?** `?masa=3` olsaydı biri evden
+  adresi tahmin edip "geldim" diyebilirdi. 32 haneli rastgele anahtar tahmin edilemez.
+- **Neden `status = 'no_show'` diye yeni durum yok?** Gelinmeyen rezervasyon da bir iptal;
+  `cancelled_by = 'system'` kimin iptal ettiğini söylüyor. Böylece EXCLUDE kısıtı ve
+  görünüm değişmeden kaldı.
+- **Test geçmiş saate nasıl rezervasyon ekliyor?** `giris_testi.py` trigger'ı kendi
+  transaction'ı içinde geçici olarak devre dışı bırakır ve sonunda her şeyi geri alır (rollback).
 - **Performans?** EXCLUDE kısıtı otomatik olarak bir GiST indeksi oluşturur. Kontrol tüm
   tabloyu taramaz, indeks üzerinden yapılır.

@@ -2,6 +2,10 @@
 --  Kütüphane Masa / Grup Odası Rezervasyon Sistemi - Veritabanı Şeması
 --  PostgreSQL 12+
 --
+--  Bu dosya TABLOLARI ve kısıtları kurar. Zamana bağlı kurallar (trigger),
+--  fonksiyonlar ve görünüm rules.sql dosyasındadır; init_db.py ikisini sırayla
+--  çalıştırır.
+--
 --  Tüm saatler kütüphanenin yerel saatidir (Europe/Istanbul) ve
 --  TIMESTAMP (saat dilimsiz) olarak tutulur.
 -- =====================================================================
@@ -24,6 +28,10 @@ CREATE TABLE users (
     full_name     VARCHAR(100) NOT NULL,
     email         VARCHAR(120) NOT NULL UNIQUE,
     password_hash TEXT         NOT NULL,
+    -- 'student' = öğrenci (rezervasyon yapar), 'admin' = kütüphane görevlisi.
+    -- Yönetici hesapları kayıt formundan açılamaz; init_db.py ile eklenir.
+    role          VARCHAR(10)  NOT NULL DEFAULT 'student'
+                               CHECK (role IN ('student', 'admin')),
     created_at    TIMESTAMP    NOT NULL DEFAULT LOCALTIMESTAMP
 );
 
@@ -36,7 +44,12 @@ CREATE TABLE spaces (
     kind      VARCHAR(10) NOT NULL CHECK (kind IN ('desk', 'room')),
     capacity  SMALLINT    NOT NULL CHECK (capacity > 0),
     floor     SMALLINT    NOT NULL,
-    is_active BOOLEAN     NOT NULL DEFAULT TRUE
+    is_active BOOLEAN     NOT NULL DEFAULT TRUE,
+    -- Masaya yapıştırılan QR kodun içindeki tahmin edilemez anahtar.
+    -- QR'da masa id'si yerine bu anahtar olduğu için masada olmayan biri
+    -- adresi tahmin ederek "geldim" diyemez.
+    qr_token  VARCHAR(32) NOT NULL UNIQUE
+                          DEFAULT md5(random()::text || clock_timestamp()::text)
 );
 
 -- ---------------------------------------------------------------------
@@ -55,6 +68,11 @@ CREATE TABLE reservations (
     created_at    TIMESTAMP    NOT NULL DEFAULT LOCALTIMESTAMP,
     cancelled_at  TIMESTAMP,
     cancel_reason VARCHAR(200),
+    -- Kim iptal etti: öğrencinin kendisi, yönetici ya da sistem
+    -- (15 dakika içinde QR okutulmadığı için otomatik iptal)
+    cancelled_by  VARCHAR(10)  CHECK (cancelled_by IN ('user', 'admin', 'system')),
+    -- Öğrenci masadaki QR'ı okuttuğu an (gelişi onaylandı)
+    checked_in_at TIMESTAMP,
 
     -- Bitiş başlangıçtan sonra olmalı
     CONSTRAINT chk_order          CHECK (ends_at > starts_at),
@@ -68,7 +86,8 @@ CREATE TABLE reservations (
                                      AND ends_at::time   <= TIME '22:00'
                                      AND ends_at::date    = starts_at::date),
     -- İptal bilgisi yalnızca iptal edilmiş kayıtta bulunur
-    CONSTRAINT chk_cancel_fields  CHECK ((status = 'cancelled') = (cancelled_at IS NOT NULL)),
+    CONSTRAINT chk_cancel_fields  CHECK ((status = 'cancelled') = (cancelled_at IS NOT NULL)
+                                     AND (status = 'cancelled') = (cancelled_by IS NOT NULL)),
 
     -- *** ÇAKIŞMA ENGELİ ***
     -- Aynı alan için, aktif rezervasyonların [başlangıç, bitiş) aralıkları
@@ -88,74 +107,6 @@ CREATE TABLE reservations (
 );
 
 CREATE INDEX idx_reservations_user ON reservations (user_id, starts_at DESC);
-
--- ---------------------------------------------------------------------
---  Zamana bağlı kurallar (CHECK içinde now() kullanılamadığı için trigger)
--- ---------------------------------------------------------------------
-CREATE FUNCTION reservations_guard() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF TG_OP = 'INSERT' THEN
-        IF NEW.starts_at < date_trunc('hour', LOCALTIMESTAMP) THEN
-            RAISE EXCEPTION 'Geçmiş bir saat için rezervasyon yapılamaz.';
-        END IF;
-        IF NEW.starts_at > LOCALTIMESTAMP + INTERVAL '14 days' THEN
-            RAISE EXCEPTION 'En fazla 14 gün sonrasına rezervasyon yapılabilir.';
-        END IF;
-        IF NOT EXISTS (SELECT 1 FROM spaces WHERE id = NEW.space_id AND is_active) THEN
-            RAISE EXCEPTION 'Bu alan şu anda rezervasyona kapalı.';
-        END IF;
-        NEW.status        := 'active';
-        NEW.cancelled_at  := NULL;
-        NEW.cancel_reason := NULL;
-        RETURN NEW;
-
-    ELSIF TG_OP = 'UPDATE' THEN
-        -- Rezervasyonun kendisi değiştirilemez; sadece iptal edilebilir
-        IF NEW.user_id   <> OLD.user_id  OR NEW.space_id <> OLD.space_id
-        OR NEW.starts_at <> OLD.starts_at OR NEW.ends_at <> OLD.ends_at THEN
-            RAISE EXCEPTION 'Rezervasyon bilgileri değiştirilemez; iptal edip yeniden oluşturun.';
-        END IF;
-
-        IF OLD.status = 'cancelled' THEN
-            RAISE EXCEPTION 'Bu rezervasyon zaten iptal edilmiş.';
-        END IF;
-
-        IF NEW.status = 'cancelled' THEN
-            IF OLD.starts_at <= LOCALTIMESTAMP THEN
-                RAISE EXCEPTION 'Başlamış veya geçmiş bir rezervasyon iptal edilemez.';
-            END IF;
-            NEW.cancelled_at := LOCALTIMESTAMP;
-        END IF;
-        RETURN NEW;
-
-    ELSIF TG_OP = 'DELETE' THEN
-        RAISE EXCEPTION 'Rezervasyon kayıtları silinemez; iptal edilmelidir.';
-    END IF;
-    RETURN NULL;
-END;
-$$;
-
-CREATE TRIGGER trg_reservations_guard
-BEFORE INSERT OR UPDATE OR DELETE ON reservations
-FOR EACH ROW EXECUTE FUNCTION reservations_guard();
-
--- ---------------------------------------------------------------------
---  Geçmiş / aktif ayrımı için görünüm
---    upcoming  : henüz başlamamış  (iptal edilebilir)
---    ongoing   : şu an devam ediyor
---    completed : süresi dolmuş     (geçmiş)
---    cancelled : iptal edilmiş     (geçmiş)
--- ---------------------------------------------------------------------
-CREATE VIEW reservation_details AS
-SELECT r.id, r.user_id, r.space_id, r.starts_at, r.ends_at, r.status,
-       r.created_at, r.cancelled_at, r.cancel_reason,
-       s.name AS space_name, s.kind AS space_kind, s.floor, s.capacity,
-       CASE
-           WHEN r.status = 'cancelled'        THEN 'cancelled'
-           WHEN r.ends_at   <= LOCALTIMESTAMP THEN 'completed'
-           WHEN r.starts_at <= LOCALTIMESTAMP THEN 'ongoing'
-           ELSE 'upcoming'
-       END AS state
-FROM reservations r
-JOIN spaces s ON s.id = r.space_id;
+-- Otomatik iptal taraması (cancel_no_shows) sadece bu küçük kümeye bakar
+CREATE INDEX idx_reservations_pending_checkin ON reservations (starts_at)
+    WHERE status = 'active' AND checked_in_at IS NULL;

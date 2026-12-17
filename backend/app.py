@@ -5,12 +5,17 @@
 
 Ön yüz ve API aynı adresten sunulduğu için tarayıcı oturum çerezini
 API isteklerine otomatik ekler; ayrıca CORS ayarı gerekmez.
+
+15 dakika kuralı: her API isteğinden önce veritabanındaki cancel_no_shows()
+çağrılır. Böylece süresi geçmiş ve QR okutulmamış rezervasyonlar, biri
+ekrana bakmadan hemen önce iptal edilmiş olur; ayrı bir zamanlayıcı
+(cron, arka plan iş parçacığı) gerekmez.
 """
 from pathlib import Path
 
-from flask import Flask
+from flask import Flask, request
 
-from . import auth, config, db, reservations
+from . import admin, auth, config, db, reservations
 from .errors import register_error_handlers
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -23,8 +28,16 @@ def create_app():
 
     app.register_blueprint(auth.bp)
     app.register_blueprint(reservations.bp)
+    app.register_blueprint(admin.bp)
     register_error_handlers(app)
     app.teardown_appcontext(db.close_db)
+
+    @app.before_request
+    def cancel_no_shows():
+        if request.path.startswith("/api/"):
+            conn = db.get_db()
+            conn.execute("SELECT cancel_no_shows()")
+            conn.commit()
 
     @app.get("/")
     def index():

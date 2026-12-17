@@ -33,18 +33,36 @@ def create_database_if_missing():
         )
 
 
+ADMIN_NO = "admin"
+ADMIN_PASSWORD = "admin1234"
+
+
+def add_admin(conn):
+    """Demo yönetici hesabını ekler (zaten varsa dokunmaz).
+    Yönetici hesabı kayıt formundan açılamadığı için burada oluşturulur."""
+    conn.execute(
+        """INSERT INTO users (student_no, full_name, email, password_hash, role)
+           VALUES (%s, %s, %s, %s, 'admin')
+           ON CONFLICT (student_no) DO NOTHING""",
+        (ADMIN_NO, "Kütüphane Görevlisi", "admin@kutuphane.edu.tr", generate_password_hash(ADMIN_PASSWORD)),
+    )
+
+
 def main():
     create_database_if_missing()
     with db.connect() as conn:
         conn.execute((HERE / "schema.sql").read_text(encoding="utf-8"))
+        conn.execute((HERE / "rules.sql").read_text(encoding="utf-8"))
         conn.execute((HERE / "seed.sql").read_text(encoding="utf-8"))
         conn.execute(
             """INSERT INTO users (student_no, full_name, email, password_hash)
                VALUES (%s, %s, %s, %s)""",
             ("20230001", "Demo Öğrenci", "demo@ogrenci.edu.tr", generate_password_hash("demo1234")),
         )
+        add_admin(conn)
     print("Şema ve örnek veriler yüklendi.")
-    print("Demo giriş -> öğrenci no: 20230001  şifre: demo1234")
+    print("Öğrenci girişi  -> öğrenci no: 20230001  şifre: demo1234")
+    print(f"Yönetici girişi -> personel no: {ADMIN_NO}  şifre: {ADMIN_PASSWORD}")
 
 
 if __name__ == "__main__":
