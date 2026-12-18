@@ -45,20 +45,32 @@ function formatTime(date) {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-// Giriş yapılmamışsa giriş sayfasına yönlendirir, yapılmışsa kullanıcıyı döndürür.
-async function requireLogin() {
+// Her rolün giriş yaptıktan sonra açılan ana sayfası
+const HOME_PAGE = { student: 'reserve.html', admin: 'admin.html' };
+
+// Giriş yapılmamışsa giriş sayfasına yönlendirir (dönüş adresiyle birlikte).
+// role verilirse ve kullanıcı başka roldeyse kendi ana sayfasına gönderir:
+// örn. yönetici reserve.html'i açarsa admin.html'e gider.
+async function requireLogin(role) {
+  let user;
   try {
-    const { user } = await api.get('/auth/me');
-    document.getElementById('user-name').textContent = user.full_name;
-    return user;
+    ({ user } = await api.get('/auth/me'));
   } catch (err) {
     if (err.status === 401) {
-      window.location.href = 'index.html';
+      const here = window.location.pathname.split('/').pop() + window.location.search;
+      window.location.href = `index.html?next=${encodeURIComponent(here)}`;
     } else {
       showMessage(err.message, 'error');
     }
     throw err;
   }
+  if (role && user.role !== role) {
+    window.location.href = HOME_PAGE[user.role];
+    throw new Error('Yanlış rol, yönlendiriliyor.');
+  }
+  const nameEl = document.getElementById('user-name');
+  if (nameEl) nameEl.textContent = user.full_name;
+  return user;
 }
 
 function setupLogout() {

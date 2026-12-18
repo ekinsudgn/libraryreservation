@@ -1,5 +1,5 @@
-"""Rezervasyon işlemleri: doluluk tablosu, rezervasyon oluşturma,
-kullanıcının rezervasyonları ve iptal.
+"""Öğrenci tarafı rezervasyon işlemleri: doluluk tablosu, rezervasyon
+oluşturma, kullanıcının rezervasyonları, iptal ve QR ile giriş onayı.
 """
 import random
 import time as clock
@@ -9,7 +9,7 @@ from flask import Blueprint, request
 from psycopg import errors
 
 from . import config
-from .auth import current_user_id, login_required
+from .auth import current_user_id, student_required
 from .db import get_db
 from .errors import ApiError, from_db_error
 
@@ -34,7 +34,7 @@ def parse_date(text, default=None):
 
 
 @bp.get("/availability")
-@login_required
+@student_required
 def availability():
     """Seçilen gün için her alanın saat saat durumunu döndürür.
     Her hücre: free (boş), taken (dolu), mine (benim), past (geçmiş)."""
@@ -82,7 +82,7 @@ def availability():
 
 
 @bp.post("/reservations")
-@login_required
+@student_required
 def create_reservation():
     data = request.get_json(silent=True) or {}
     try:
@@ -134,13 +134,14 @@ def create_reservation():
 
 
 @bp.get("/reservations/mine")
-@login_required
+@student_required
 def my_reservations():
     """Kullanıcının rezervasyonlarını aktif ve geçmiş olarak ayırır.
     Durum (state) veritabanındaki reservation_details görünümünde hesaplanır."""
     rows = get_db().execute(
         """SELECT id, space_name, space_kind, floor, starts_at, ends_at,
-                  state, cancelled_at, cancel_reason
+                  state, cancelled_at, cancel_reason, cancelled_by,
+                  checked_in_at, check_in_deadline
            FROM reservation_details
            WHERE user_id = %s
            ORDER BY starts_at DESC""",
@@ -151,6 +152,8 @@ def my_reservations():
         r["starts_at"] = iso(r["starts_at"])
         r["ends_at"] = iso(r["ends_at"])
         r["cancelled_at"] = iso(r["cancelled_at"])
+        r["checked_in_at"] = iso(r["checked_in_at"])
+        r["check_in_deadline"] = iso(r["check_in_deadline"])
         r["can_cancel"] = r["state"] == "upcoming"
 
     active = sorted((r for r in rows if r["state"] in ("upcoming", "ongoing")),
@@ -160,7 +163,7 @@ def my_reservations():
 
 
 @bp.post("/reservations/<int:reservation_id>/cancel")
-@login_required
+@student_required
 def cancel_reservation(reservation_id):
     data = request.get_json(silent=True) or {}
     reason = str(data.get("reason") or "").strip()[:200] or None
@@ -169,7 +172,7 @@ def cancel_reservation(reservation_id):
     try:
         row = conn.execute(
             """UPDATE reservations
-               SET status = 'cancelled', cancel_reason = %s
+               SET status = 'cancelled', cancelled_by = 'user', cancel_reason = %s
                WHERE id = %s AND user_id = %s
                RETURNING id""",
             (reason, reservation_id, current_user_id()),
@@ -182,3 +185,55 @@ def cancel_reservation(reservation_id):
     if not row:
         raise ApiError(404, "Rezervasyon bulunamadı.")
     return {"message": "Rezervasyon iptal edildi."}
+
+
+@bp.post("/checkin")
+@student_required
+def check_in():
+    """Öğrenci masadaki QR'ı telefonuyla okutunca checkin.html bu adresi çağırır.
+
+    QR'daki anahtar (token) hangi masada olunduğunu kanıtlar. O masada bu
+    öğrencinin, giriş penceresi açık olan rezervasyonu bulunursa
+    checked_in_at yazılır. Zaman kurallarını (en erken 15 dk önce, en geç
+    başladıktan 15 dk sonra) veritabanındaki trigger denetler.
+    """
+    data = request.get_json(silent=True) or {}
+    conn = get_db()
+    space = conn.execute(
+        "SELECT id, name, floor FROM spaces WHERE qr_token = %s",
+        (str(data.get("token", "")).strip(),),
+    ).fetchone()
+    if not space:
+        raise ApiError(404, "Geçersiz QR kod. Lütfen masadaki kodu tekrar okutun.")
+
+    # Bu masadaki, bitmemiş en yakın aktif rezervasyonum
+    res = conn.execute(
+        """SELECT id, starts_at, ends_at, checked_in_at FROM reservations
+           WHERE space_id = %s AND user_id = %s AND status = 'active'
+             AND ends_at > LOCALTIMESTAMP AND starts_at::date = CURRENT_DATE
+           ORDER BY starts_at LIMIT 1""",
+        (space["id"], current_user_id()),
+    ).fetchone()
+
+    info = {"space": space["name"], "floor": space["floor"]}
+    if not res:
+        raise ApiError(404, f"{space['name']} için bugün size ait aktif bir rezervasyon yok.")
+
+    info.update(starts_at=iso(res["starts_at"]), ends_at=iso(res["ends_at"]))
+    slot = f"{res['starts_at']:%H:%M} - {res['ends_at']:%H:%M}"
+    if res["checked_in_at"]:
+        return {**info, "message": f"Girişiniz zaten {res['checked_in_at']:%H:%M}'de onaylanmıştı. İyi çalışmalar!",
+                "already": True}
+
+    try:
+        row = conn.execute(
+            "UPDATE reservations SET checked_in_at = LOCALTIMESTAMP WHERE id = %s RETURNING checked_in_at",
+            (res["id"],),
+        ).fetchone()
+        conn.commit()
+    except errors.RaiseException as exc:
+        conn.rollback()
+        raise from_db_error(exc)
+
+    return {**info, "message": f"Hoş geldiniz! {space['name']} ({slot}) için girişiniz "
+                               f"{row['checked_in_at']:%H:%M}'de onaylandı."}

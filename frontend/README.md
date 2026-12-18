@@ -8,9 +8,11 @@ ekrana kendisi çizer.
 
 | Sayfa | Ne var |
 |---|---|
-| `index.html` | Giriş ve kayıt (sekmeli tek sayfa) |
-| `reserve.html` | Gün seçimi, alan türü filtresi, saatlik doluluk tablosu, rezervasyon formu |
-| `my.html` | Aktif rezervasyonlar (iptal butonu ile) ve geçmiş rezervasyonlar |
+| `index.html` | Üstte **Öğrenci / Yönetici** seçimi; öğrencide Giriş / Kayıt sekmeleri. Seçilen role göre renk (mavi / amber), başlık ve alan adı değişir. |
+| `reserve.html` | Gün seçimi, alan türü filtresi, saatlik doluluk tablosu, rezervasyon formu, 15 dk kuralı uyarısı |
+| `my.html` | Aktif rezervasyonlar (QR durumu ve iptal butonu ile) ve geçmiş rezervasyonlar ("Gelinmedi" rozeti dahil) |
+| `checkin.html` | Masadaki QR okutulunca telefonda açılır, girişi onaylar (telefon ekranına göre tasarlandı) |
+| `admin.html` | Yönetici paneli: Rezervasyonlar / Masalar ve Odalar / QR Kodları sekmeleri |
 
 ## JavaScript dosyaları
 
@@ -18,7 +20,9 @@ ekrana kendisi çizer.
 |---|---|
 | `js/api.js` | Backend ile konuşan **tek** dosya. `api.get()` / `api.post()`; hata gelirse mesajıyla birlikte fırlatır. |
 | `js/ui.js` | Ortak yardımcılar: mesaj kutusu, giriş kontrolü (`requireLogin`), çıkış, tarih biçimleme, `escapeHtml` |
-| `js/login.js` | Giriş / kayıt formları |
+| `js/login.js` | Rol seçimi, giriş / kayıt formları; QR'dan gelindiyse girişten sonra geri döner |
+| `js/checkin.js` | Sayfa açılır açılmaz `POST /api/checkin` gönderir, sonucu büyük bir simgeyle gösterir |
+| `js/admin.js` | Yönetici paneli: özet kutuları (tıklanınca süzer), gerekçeli iptal, aç/kapat anahtarları, yazdırılabilir QR kartları |
 | `js/reserve.js` | Doluluk tablosunu çizer, hücreye tıklayınca formu doldurur, rezervasyon gönderir |
 | `js/my.js` | Rezervasyon listelerini çizer, iptal işlemini yapar |
 
@@ -37,6 +41,18 @@ Frontend kendi başına "bu masa dolu mu?" kararı vermez. Tablodaki renkler sad
 amaçlı. Son kararı her zaman veritabanı verir. Biri tam aynı anda aynı masayı alırsa
 kullanıcı yine doğru uyarıyı görür.
 
+## QR ile giriş akışı
+
+1. Öğrenci masadaki QR'ı telefon kamerasıyla okutur → `checkin.html?t=<masa anahtarı>` açılır.
+2. Giriş yapılmamışsa `requireLogin` → `index.html?next=checkin.html?t=...`. Girişten sonra
+   öğrenci aynı adrese geri gönderilir. (`next` sadece kendi sitemizdeki basit bir sayfa
+   adresi olabilir; başka siteye yönlendirme yapılamaz.)
+3. `checkin.js` onay isteğini gönderir: yeşil ✓ (onaylandı), mavi i (zaten onaylıydı) ya da
+   kırmızı ! (bu masada rezervasyonunuz yok / süre doldu).
+
+QR'ları okutmak için ayrı bir uygulama gerekmez; telefonun kendi kamerası yeter.
+Yönetici panelindeki "Yazdır" düğmesi sadece QR kartlarını, sayfa başına 3 sütun olarak basar.
+
 ## Güvenlik ve kullanılabilirlik
 
 - Kullanıcıdan gelen metinler (iptal nedeni, alan adları) ekrana basılmadan önce
@@ -46,6 +62,10 @@ kullanıcı yine doğru uyarıyı görür.
 - Seçilen gün adres çubuğunda tutulur (`reserve.html?date=2026-11-20&kind=room`);
   sayfa yenilenince aynı gün açılır.
 - Tasarım dar ekranlarda da çalışır; tablo yatay kaydırılabilir.
+- Yönetici öğrenci sayfasını, öğrenci yönetici sayfasını açarsa kendi ana sayfasına
+  yönlendirilir (`requireLogin(role)`); asıl engel yine backend'deki 403'tür.
+- Yönetici panelinde bugünün listesi her dakika kendiliğinden yenilenir. İptal gerekçesi
+  yazılırken yenileme beklenir, yazılan silinmez.
 
 ## Sunumda anlatılacaklar
 

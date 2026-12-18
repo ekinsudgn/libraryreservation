@@ -14,25 +14,49 @@
   <main>
     <div id="messages"></div>
 
-    <section class="card narrow">
-      <div class="tabs">
+    <section class="card narrow login-card" id="login-card" data-role="student">
+      <!-- 1) Kim olarak giriyorsun? -->
+      <div class="role-switch" role="tablist" aria-label="Giriş türü">
+        <button type="button" class="role-option active" data-role="student" role="tab" aria-selected="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M22 9 12 4 2 9l10 5 10-5Z"/><path d="M6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/><path d="M22 9v6"/>
+          </svg>
+          <span><strong>Öğrenci</strong><small>Masa ve oda ayırt</small></span>
+        </button>
+        <button type="button" class="role-option" data-role="admin" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/>
+          </svg>
+          <span><strong>Yönetici</strong><small>Kütüphane görevlisi</small></span>
+        </button>
+      </div>
+
+      <h1 id="login-title">Öğrenci Girişi</h1>
+      <p class="lead muted" id="login-lead">Çalışma masası veya grup odası ayırmak için giriş yapın.</p>
+
+      <!-- 2) Öğrenci için Giriş / Kayıt; yöneticide kayıt yok -->
+      <div class="tabs" id="student-tabs">
         <button type="button" class="tab active" data-tab="login">Giriş Yap</button>
         <button type="button" class="tab" data-tab="register">Kayıt Ol</button>
       </div>
 
       <form id="login-form">
-        <label>Öğrenci No <input name="student_no" required autofocus></label>
-        <label>Şifre <input name="password" type="password" required></label>
-        <button type="submit">Giriş</button>
+        <label><span id="id-label">Öğrenci No</span> <input name="student_no" required autofocus autocomplete="username"></label>
+        <label>Şifre <input name="password" type="password" required autocomplete="current-password"></label>
+        <button type="submit" id="login-button">Öğrenci olarak giriş yap</button>
       </form>
 
       <form id="register-form" class="hidden">
         <label>Öğrenci No <input name="student_no" required></label>
         <label>Ad Soyad <input name="full_name" required></label>
         <label>E-posta <input name="email" type="email" required></label>
-        <label>Şifre <input name="password" type="password" minlength="6" required></label>
+        <label>Şifre <input name="password" type="password" minlength="6" required autocomplete="new-password"></label>
         <button type="submit">Kayıt Ol</button>
       </form>
+
+      <p class="note hidden" id="admin-note">
+        Yönetici hesapları kütüphane tarafından tanımlanır; buradan kayıt açılamaz.
+      </p>
     </section>
   </main>
 

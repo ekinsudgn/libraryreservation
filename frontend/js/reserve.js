@@ -113,4 +113,4 @@ el('date-input').addEventListener('change', (e) => {
 el('kind-select').addEventListener('change', (e) => { currentKind = e.target.value; load(); });
 
 setupLogout();
-requireLogin().then(load).catch(() => {});
+requireLogin('student').then(load).catch(() => {});

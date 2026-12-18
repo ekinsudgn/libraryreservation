@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yönetici Paneli - Kütüphane Rezervasyon</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar admin">
+    <a class="brand" href="admin.html">📚 Kütüphane Rezervasyon <span class="role-pill">Yönetici</span></a>
+    <nav>
+      <span class="who" id="user-name"></span>
+      <button type="button" class="link" id="logout">Çıkış</button>
+    </nav>
+  </header>
+
+  <main>
+    <div id="messages"></div>
+
+    <nav class="panel-tabs" role="tablist">
+      <button type="button" class="tab active" data-panel="reservations">Rezervasyonlar</button>
+      <button type="button" class="tab" data-panel="spaces">Masalar ve Odalar</button>
+      <button type="button" class="tab" data-panel="qr">QR Kodları</button>
+    </nav>
+
+    <!-- 1) Günlük rezervasyonlar -->
+    <section class="card panel" id="panel-reservations">
+      <div class="toolbar">
+        <h1 id="res-title" style="margin:0">Yükleniyor…</h1>
+        <div class="group">
+          <button type="button" class="secondary" id="prev-day">‹</button>
+          <input type="date" id="date-input">
+          <button type="button" class="secondary" id="next-day">›</button>
+          <button type="button" class="secondary" id="today">Bugün</button>
+        </div>
+      </div>
+
+      <!-- Kutulara tıklayınca liste o duruma göre süzülür -->
+      <div class="stats" id="stats"></div>
+      <div id="res-list"><p class="muted">Yükleniyor…</p></div>
+      <p class="muted" style="font-size:.8rem;margin-top:12px">
+        Bugünün listesi her dakika kendiliğinden yenilenir. Başladıktan sonraki 15 dakika içinde QR okutulmayan
+        rezervasyonlar sistem tarafından iptal edilir ve “Gelmedi” olarak görünür.
+      </p>
+    </section>
+
+    <!-- 2) Alanlar: aç / kapat -->
+    <section class="card panel hidden" id="panel-spaces">
+      <h1>Masalar ve Odalar</h1>
+      <p class="muted">Kapatılan alana yeni rezervasyon yapılamaz. Mevcut rezervasyonlar iptal olmaz; gerekirse
+        “Rezervasyonlar” sekmesinden tek tek iptal edin.</p>
+      <div id="space-list"><p class="muted">Yükleniyor…</p></div>
+    </section>
+
+    <!-- 3) Masalara yapıştırılacak QR kodları -->
+    <section class="card panel hidden" id="panel-qr">
+      <div class="no-print">
+        <div class="toolbar">
+          <h1 style="margin:0">Masa QR Kodları</h1>
+          <button type="button" id="print">🖨 Yazdır</button>
+        </div>
+        <form class="qr-base" id="qr-form">
+          <label>QR'ın açacağı adres (telefonun ulaşabileceği adres)
+            <input name="base" id="qr-base" placeholder="http://192.168.1.20:5000" required>
+          </label>
+          <button type="submit" class="secondary">Kodları yenile</button>
+        </form>
+        <p class="note" id="qr-help"></p>
+      </div>
+      <div class="qr-grid" id="qr-grid" style="margin-top:18px"></div>
+    </section>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

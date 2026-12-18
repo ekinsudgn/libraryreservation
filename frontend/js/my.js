@@ -3,9 +3,20 @@
 
 const STATE_LABELS = {
   upcoming: 'Yaklaşan', ongoing: 'Devam ediyor', completed: 'Tamamlandı', cancelled: 'İptal edildi',
+  no_show: 'Gelinmedi',
 };
 
-const badge = (state) => `<span class="badge ${state}">${STATE_LABELS[state]}</span>`;
+// Sistemin (15 dk kuralı) iptal ettiği rezervasyon ayrı bir rozetle gösterilir
+const displayState = (r) => (r.state === 'cancelled' && r.cancelled_by === 'system' ? 'no_show' : r.state);
+const badge = (r) => `<span class="badge ${displayState(r)}">${STATE_LABELS[displayState(r)]}</span>`;
+
+// Aktif rezervasyon için QR / giriş durumu satırı
+function checkinHint(r) {
+  if (r.checked_in_at) {
+    return `<span class="checkin-hint ok">✓ Giriş ${formatTime(new Date(r.checked_in_at))}'de onaylandı</span>`;
+  }
+  return `<span class="checkin-hint warn">Masadaki QR'ı en geç ${formatTime(new Date(r.check_in_deadline))}'e kadar okutun</span>`;
+}
 
 function timeRange(r) {
   return `${formatTime(new Date(r.starts_at))} - ${formatTime(new Date(r.ends_at))}`;
@@ -25,7 +36,7 @@ function renderActive(list) {
           <td>${escapeHtml(r.space_name)} <small class="muted">${r.floor}. kat</small></td>
           <td>${formatDay(new Date(r.starts_at))}</td>
           <td>${timeRange(r)}</td>
-          <td>${badge(r.state)}</td>
+          <td>${badge(r)}${checkinHint(r)}</td>
           <td>${r.can_cancel ? `
             <form class="inline cancel-form" data-id="${r.id}">
               <input name="reason" placeholder="İptal nedeni (isteğe bağlı)" maxlength="200">
@@ -58,7 +69,7 @@ function renderPast(list) {
           <td>${escapeHtml(r.space_name)}</td>
           <td>${formatDay(new Date(r.starts_at))}</td>
           <td>${timeRange(r)}</td>
-          <td>${badge(r.state)}</td>
+          <td>${badge(r)}</td>
           <td class="muted">${note}</td>
         </tr>`;
       }).join('')}
@@ -94,4 +105,4 @@ document.getElementById('active-list').addEventListener('submit', async (e) => {
 });
 
 setupLogout();
-requireLogin().then(load).catch(() => {});
+requireLogin('student').then(load).catch(() => {});
